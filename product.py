@@ -1,6 +1,11 @@
 """Model data untuk satu produk Buzinice."""
 
 
+def format_rupiah(value):
+    """Mengubah angka menjadi format rupiah, contoh: 15000 -> Rp15.000."""
+    return "Rp" + f"{value:,.0f}".replace(",", ".")
+
+
 class Product:
     """Mewakili satu produk yang dijual oleh sebuah usaha."""
 

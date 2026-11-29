@@ -2,6 +2,7 @@
 
 import csv
 import os
+from datetime import datetime
 
 from product import Product
 
@@ -19,6 +20,16 @@ class Storage:
     def __init__(self, filepath=DEFAULT_PATH):
         self.filepath = filepath
         self.warnings = []
+
+    def log(self, text):
+        """Menambah satu baris catatan aktivitas ke file log (mode 'a')."""
+        log_path = os.path.join(os.path.dirname(self.filepath), "activity_log.txt")
+        waktu = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            with open(log_path, "a", encoding="utf-8") as file:
+                file.write(f"[{waktu}] {text}\n")
+        except OSError:
+            pass  # log hanya pelengkap, jangan sampai menghentikan program
 
     def save(self, products):
         """Menulis seluruh produk ke file CSV.
