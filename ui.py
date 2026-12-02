@@ -2,7 +2,7 @@
 
 from datetime import datetime
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from invoice import InvoiceManager, InvoiceStorageError
 from product import Product, format_rupiah
@@ -206,11 +206,6 @@ class BuziniceApp:
             "Total Stok": ("#e8f6ef", "#198754"),
             "Stok Menipis": ("#fff4df", "#d97706"),
         }
-        descriptions = {
-            "Total Produk": "Jumlah jenis produk terdaftar",
-            "Total Stok": "Akumulasi unit seluruh produk",
-            "Stok Menipis": "Produk dengan stok 1-3 unit",
-        }
         for i, name in enumerate(("Total Produk", "Total Stok", "Stok Menipis")):
             background, accent = card_colors[name]
             card = tk.Frame(
@@ -231,6 +226,11 @@ class BuziniceApp:
             )
             value.pack(anchor="w")
             self.cards[name] = value
+            descriptions = {
+                "Total Produk": "Jumlah jenis produk terdaftar",
+                "Total Stok": "Akumulasi unit seluruh produk",
+                "Stok Menipis": "Produk dengan stok 1–3 unit",
+            }
             tk.Label(
                 content, text=descriptions[name], bg=background, fg="#627386",
                 font=("Arial", 8), wraplength=205, justify="left",
@@ -284,7 +284,7 @@ class BuziniceApp:
             frame, textvariable=self.sort_var, width=9, state="readonly",
             values=("Nama", "Harga", "Stok"),
         ).pack(side="left", padx=5)
-        self.order_var = tk.StringVar(value="Ascending")
+        self.order_var = tk.StringVar(value="Kecil ke besar")
         ttk.Combobox(
             frame, textvariable=self.order_var, width=16, state="readonly",
             values=("Ascending", "Descending"),
@@ -685,9 +685,6 @@ class BuziniceApp:
             controls, text="Ubah Invoice", command=self.edit_selected_invoice
         ).pack(side="left", padx=3)
         ttk.Button(
-            controls, text="Simpan TXT", command=self.save_selected_invoice_txt
-        ).pack(side="left", padx=3)
-        ttk.Button(
             controls, text="Hapus Invoice", command=self.delete_selected_invoice
         ).pack(side="left", padx=3)
 
@@ -908,69 +905,6 @@ class BuziniceApp:
         invoice = self.get_selected_invoice()
         if invoice:
             self.show_invoice_create(invoice)
-
-    @staticmethod
-    def _build_invoice_text(invoice):
-        separator = "=" * 58
-        subtotal = invoice.subtotal
-        discount_amount = subtotal * invoice.discount / 100
-        lines = [
-            separator,
-            "                         BUZINICE",
-            "                    INVOICE PENJUALAN",
-            separator,
-            f"No. Invoice       : {invoice.invoice_id}",
-            f"Tanggal           : {BuziniceApp._format_invoice_time(invoice.created_at)}",
-            f"Pelanggan         : {invoice.customer_name}",
-            "",
-            "-" * 58,
-            "RINCIAN PRODUK",
-            "-" * 58,
-        ]
-        for item in invoice.items:
-            line_total = item["price"] * item["quantity"]
-            lines.extend((
-                f"{item['product_id']} - {item['name']}",
-                f"  {item['quantity']} x {format_rupiah(item['price'])}"
-                f" = {format_rupiah(line_total)}",
-            ))
-        lines.extend((
-            "-" * 58,
-            f"{'Subtotal':<24}: {format_rupiah(subtotal)}",
-            f"{f'Diskon ({invoice.discount}%)':<24}: "
-            f"-{format_rupiah(discount_amount)}",
-            f"{'TOTAL PEMBAYARAN':<24}: {format_rupiah(invoice.total)}",
-            "",
-            f"Status Pembayaran : {'LUNAS' if invoice.paid else 'BELUM LUNAS'}",
-            separator,
-            "Terima kasih telah berbelanja.",
-        ))
-        return "\n".join(lines) + "\n"
-
-    def save_selected_invoice_txt(self):
-        invoice = self.get_selected_invoice()
-        if invoice is None:
-            return
-        filepath = filedialog.asksaveasfilename(
-            parent=self.root,
-            title="Simpan Invoice sebagai TXT",
-            initialfile=f"Invoice-{invoice.invoice_id}.txt",
-            defaultextension=".txt",
-            filetypes=(("File teks", "*.txt"),),
-        )
-        if not filepath:
-            return
-        try:
-            with open(filepath, "w", encoding="utf-8") as file:
-                file.write(self._build_invoice_text(invoice))
-        except OSError as error:
-            messagebox.showerror(
-                "Gagal Menyimpan Invoice", str(error), parent=self.root
-            )
-            return
-        messagebox.showinfo(
-            "Berhasil", f"Invoice disimpan ke:\n{filepath}", parent=self.root
-        )
 
     def delete_selected_invoice(self):
         invoice = self.get_selected_invoice()
