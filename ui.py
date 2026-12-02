@@ -1,9 +1,12 @@
 """Tampilan GUI Buzinice menggunakan Tkinter."""
 
+from datetime import datetime
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from invoice import InvoiceManager, InvoiceStorageError
 from product import Product, format_rupiah
+from storage import StorageError
 
 # (nama kolom di tabel, judul, lebar, kunci sorting atau None)
 COLUMNS = (
@@ -78,7 +81,7 @@ class ProductForm(tk.Toplevel):
                 product_id = self.entries["ID Produk"].get()
                 inventory.add_product(Product(product_id, name, category, price, stock))
                 pesan = "Produk berhasil ditambahkan."
-        except ValueError as error:
+        except (ValueError, StorageError) as error:
             messagebox.showerror("Gagal", str(error), parent=self)
             return
 
@@ -92,13 +95,21 @@ class BuziniceApp:
 
     def __init__(self, inventory):
         self.inventory = inventory
+        self.invoice_manager = InvoiceManager()
         self.sort_key = None
         self.sort_desc = False
+        self.invoice_items = []
+        self.editing_invoice = None
+        self.invoice_product_options = {}
 
         self.root = tk.Tk()
         self.root.title("Buzinice - Product & Inventory Management")
-        self.root.geometry("860x620")
-        self.root.minsize(760, 560)
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        window_width = max(480, min(980, screen_width - 40))
+        window_height = max(400, min(700, screen_height - 100))
+        self.root.geometry(f"{window_width}x{window_height}")
+        self.root.minsize(min(760, window_width), min(520, window_height))
         self.root.configure(bg="#f3f6fa")
         style = ttk.Style(self.root)
         style.configure(
@@ -124,12 +135,16 @@ class BuziniceApp:
         self.build_title()
         self.main_page = ttk.Frame(self.root)
         self.report_page = ttk.Frame(self.root)
+        self.invoice_page = ttk.Frame(self.root)
+        self.invoice_history_page = ttk.Frame(self.root)
 
         self.build_dashboard(self.main_page)
         self.build_toolbar(self.main_page)
-        self.build_table(self.main_page)
         self.build_buttons(self.main_page)
+        self.build_table(self.main_page)
         self.build_report_page()
+        self.build_invoice_page()
+        self.build_invoice_history_page()
         self.main_page.pack(fill="both", expand=True)
 
         self.refresh()
@@ -276,12 +291,22 @@ class BuziniceApp:
 
     def build_buttons(self, parent):
         frame = ttk.Frame(parent, padding=(10, 0, 10, 10))
-        frame.pack(fill="x")
-        ttk.Button(frame, text="Tambah", command=self.add_product).pack(side="left", padx=3)
-        ttk.Button(frame, text="Ubah", command=self.edit_product).pack(side="left", padx=3)
-        ttk.Button(frame, text="Hapus", command=self.delete_product).pack(side="left", padx=3)
-        ttk.Button(frame, text="Laporan", command=self.show_report).pack(side="left", padx=3)
-        ttk.Button(frame, text="Keluar", command=self.root.destroy).pack(side="right", padx=3)
+        frame.pack(side="bottom", fill="x")
+        buttons = (
+            ("Tambah Produk", self.add_product, 0, 0),
+            ("Ubah", self.edit_product, 0, 1),
+            ("Hapus", self.delete_product, 0, 2),
+            ("Laporan", self.show_report, 0, 3),
+            ("Buat Invoice", self.show_invoice_create, 1, 0),
+            ("Riwayat Invoice", self.show_invoice_history, 1, 1),
+            ("Keluar", self.root.destroy, 1, 3),
+        )
+        for column in range(4):
+            frame.columnconfigure(column, weight=1, uniform="main-actions")
+        for label, command, row, column in buttons:
+            ttk.Button(frame, text=label, command=command).grid(
+                row=row, column=column, sticky="ew", padx=3, pady=2
+            )
 
     def build_report_page(self):
         """Membuat halaman laporan visual di jendela utama."""
@@ -389,6 +414,449 @@ class BuziniceApp:
         )
         self.report_stock_tree.configure(yscrollcommand=stock_scroll.set)
         stock_scroll.pack(side="right", fill="y")
+
+    def build_invoice_page(self):
+        header = ttk.Frame(self.invoice_page, padding=(16, 14, 16, 8))
+        header.pack(fill="x")
+        title_block = ttk.Frame(header)
+        title_block.pack(side="left")
+        ttk.Label(
+            title_block, text="Buat Invoice",
+            font=("Arial", 16, "bold"), foreground="#17324d",
+        ).pack(anchor="w")
+        ttk.Label(
+            title_block, text="Tambahkan produk untuk menghitung total secara otomatis",
+            font=("Arial", 9), foreground="#627386",
+        ).pack(anchor="w", pady=(2, 0))
+        ttk.Button(
+            header, text="Kembali ke Menu Utama", command=self.show_main_page
+        ).pack(side="right")
+
+        customer_frame = ttk.LabelFrame(
+            self.invoice_page, text="  Informasi Invoice  ", padding=10
+        )
+        customer_frame.pack(fill="x", padx=14, pady=(0, 8))
+        ttk.Label(customer_frame, text="Nama pelanggan:").grid(
+            row=0, column=0, sticky="w"
+        )
+        self.invoice_customer_var = tk.StringVar()
+        ttk.Entry(
+            customer_frame, textvariable=self.invoice_customer_var, width=38
+        ).grid(row=0, column=1, sticky="w", padx=(8, 24))
+        ttk.Label(customer_frame, text="Tanggal & waktu:").grid(
+            row=0, column=2, sticky="w"
+        )
+        self.invoice_time_label = ttk.Label(customer_frame, text="-")
+        self.invoice_time_label.grid(row=0, column=3, sticky="w", padx=(8, 0))
+
+        products_frame = ttk.LabelFrame(
+            self.invoice_page, text="  Produk Invoice  ", padding=9
+        )
+        products_frame.pack(fill="both", expand=True, padx=14, pady=5)
+        chooser = ttk.Frame(products_frame)
+        chooser.pack(fill="x", pady=(0, 8))
+        ttk.Label(chooser, text="Produk:").pack(side="left")
+        self.invoice_product_var = tk.StringVar()
+        self.invoice_product_combo = ttk.Combobox(
+            chooser, textvariable=self.invoice_product_var, width=39, state="readonly"
+        )
+        self.invoice_product_combo.pack(side="left", padx=6)
+        ttk.Label(chooser, text="Jumlah:").pack(side="left", padx=(8, 0))
+        self.invoice_quantity_var = tk.StringVar(value="1")
+        ttk.Spinbox(
+            chooser, from_=1, to=100000, textvariable=self.invoice_quantity_var,
+            width=8,
+        ).pack(side="left", padx=6)
+        ttk.Button(chooser, text="Tambah Produk", command=self.add_invoice_item).pack(
+            side="left", padx=4
+        )
+
+        columns = ("id", "name", "price", "quantity", "total")
+        self.invoice_items_tree = ttk.Treeview(
+            products_frame, columns=columns, show="headings", height=8,
+            selectmode="browse",
+        )
+        for column, title, width, anchor in (
+            ("id", "ID Produk", 95, "w"),
+            ("name", "Nama Produk", 260, "w"),
+            ("price", "Harga Satuan", 140, "e"),
+            ("quantity", "Jumlah", 85, "center"),
+            ("total", "Subtotal", 150, "e"),
+        ):
+            self.invoice_items_tree.heading(column, text=title)
+            self.invoice_items_tree.column(column, width=width, anchor=anchor)
+        self.invoice_items_tree.pack(fill="both", expand=True)
+        ttk.Button(
+            products_frame, text="Hapus Produk Terpilih",
+            command=self.remove_invoice_item,
+        ).pack(anchor="w", pady=(7, 0))
+
+        footer = ttk.Frame(self.invoice_page, padding=(14, 7, 14, 12))
+        footer.pack(side="bottom", fill="x")
+        options = ttk.Frame(footer)
+        options.pack(fill="x")
+        ttk.Label(options, text="Diskon (opsional):").grid(
+            row=0, column=0, sticky="w"
+        )
+        self.invoice_discount_var = tk.StringVar()
+        discount_entry = ttk.Spinbox(
+            options, from_=0, to=100, increment=1,
+            textvariable=self.invoice_discount_var, width=6,
+        )
+        discount_entry.grid(row=0, column=1, sticky="w", padx=(7, 0))
+        ttk.Label(options, text="%").grid(row=0, column=2, sticky="w", padx=(4, 0))
+        self.invoice_discount_var.trace_add("write", self.update_invoice_totals)
+        self.invoice_paid_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            options, text="Sudah lunas", variable=self.invoice_paid_var
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
+        bottom_row = ttk.Frame(footer)
+        bottom_row.pack(fill="x", pady=(8, 0))
+        totals = ttk.Frame(bottom_row)
+        totals.pack(side="left", padx=(0, 20))
+        self.invoice_subtotal_label = ttk.Label(
+            totals, text="Subtotal: Rp0", font=("Arial", 10)
+        )
+        self.invoice_subtotal_label.pack(anchor="e")
+        self.invoice_total_label = ttk.Label(
+            totals, text="Total: Rp0", font=("Arial", 13, "bold"),
+            foreground="#17324d",
+        )
+        self.invoice_total_label.pack(anchor="e", pady=(4, 0))
+
+        actions = ttk.Frame(bottom_row)
+        actions.pack(side="right", anchor="n")
+        self.invoice_save_button = ttk.Button(
+            actions, text="Simpan Invoice", command=self.save_invoice
+        )
+        self.invoice_save_button.pack(side="left", padx=4)
+        ttk.Button(actions, text="Batal", command=self.show_main_page).pack(
+            side="left", padx=4
+        )
+
+    def build_invoice_history_page(self):
+        header = ttk.Frame(self.invoice_history_page, padding=(16, 14, 16, 8))
+        header.pack(fill="x")
+        title_block = ttk.Frame(header)
+        title_block.pack(side="left")
+        ttk.Label(
+            title_block, text="Riwayat Invoice",
+            font=("Arial", 16, "bold"), foreground="#17324d",
+        ).pack(anchor="w")
+        ttk.Label(
+            title_block, text="Lihat, ubah, dan hapus invoice yang tersimpan",
+            font=("Arial", 9), foreground="#627386",
+        ).pack(anchor="w", pady=(2, 0))
+        actions = ttk.Frame(header)
+        actions.pack(side="right")
+        ttk.Button(
+            actions, text="Buat Invoice Baru", command=self.show_invoice_create
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            actions, text="Kembali ke Menu Utama", command=self.show_main_page
+        ).pack(side="left", padx=4)
+
+        metrics = ttk.Frame(self.invoice_history_page, padding=(12, 4, 12, 10))
+        metrics.pack(fill="x")
+        self.invoice_summary_cards = {}
+        colors = {
+            "Total Invoice Keseluruhan": ("#eaf2ff", "#2563eb"),
+            "Belum Dibayar": ("#fff4df", "#d97706"),
+            "Total Income (Semua Invoice)": ("#e8f6ef", "#198754"),
+        }
+        for column, title in enumerate(colors):
+            background, accent = colors[title]
+            card = tk.Frame(
+                metrics, bg=background, padx=12, pady=9, relief="solid", bd=1
+            )
+            card.grid(row=0, column=column, padx=4, sticky="nsew")
+            metrics.columnconfigure(column, weight=1, uniform="invoice-summary")
+            tk.Label(
+                card, text=title.upper(), bg=background, fg="#526477",
+                font=("Arial", 8, "bold"),
+            ).pack(anchor="w")
+            value = tk.Label(
+                card, text="Rp0", bg=background, fg=accent,
+                font=("Arial", 14, "bold"),
+            )
+            value.pack(anchor="w", pady=(3, 0))
+            self.invoice_summary_cards[title] = value
+
+        list_frame = ttk.LabelFrame(
+            self.invoice_history_page, text="  Daftar Invoice  ", padding=8
+        )
+        list_frame.pack(fill="both", expand=True, padx=14, pady=(0, 6))
+        columns = ("id", "customer", "created", "total", "status")
+        self.invoice_history_tree = ttk.Treeview(
+            list_frame, columns=columns, show="headings", height=8,
+            selectmode="browse",
+        )
+        for column, title, width, anchor in (
+            ("id", "No. Invoice", 115, "w"),
+            ("customer", "Nama", 220, "w"),
+            ("created", "Tanggal & Waktu", 175, "center"),
+            ("total", "Total", 145, "e"),
+            ("status", "Status", 110, "center"),
+        ):
+            self.invoice_history_tree.heading(column, text=title)
+            self.invoice_history_tree.column(column, width=width, anchor=anchor)
+        self.invoice_history_tree.tag_configure("unpaid", background="#fff4df")
+        self.invoice_history_tree.pack(fill="both", expand=True)
+        self.invoice_history_tree.bind(
+            "<<TreeviewSelect>>", self.show_selected_invoice_items
+        )
+        self.invoice_history_tree.bind(
+            "<Double-1>", lambda event: self.edit_selected_invoice()
+        )
+
+        detail_frame = ttk.LabelFrame(
+            self.invoice_history_page, text="  Produk pada Invoice Terpilih  ",
+            padding=8,
+        )
+        detail_frame.pack(fill="x", padx=14, pady=(0, 8))
+        self.invoice_detail_tree = ttk.Treeview(
+            detail_frame, columns=("name", "price", "quantity", "total"),
+            show="headings", height=3,
+        )
+        for column, title, width, anchor in (
+            ("name", "Produk", 350, "w"),
+            ("price", "Harga Satuan", 160, "e"),
+            ("quantity", "Jumlah", 100, "center"),
+            ("total", "Subtotal", 170, "e"),
+        ):
+            self.invoice_detail_tree.heading(column, text=title)
+            self.invoice_detail_tree.column(column, width=width, anchor=anchor)
+        self.invoice_detail_tree.pack(fill="x", expand=True)
+        controls = ttk.Frame(self.invoice_history_page, padding=(12, 0, 12, 10))
+        controls.pack(fill="x")
+        ttk.Button(
+            controls, text="Ubah Invoice", command=self.edit_selected_invoice
+        ).pack(side="left", padx=3)
+        ttk.Button(
+            controls, text="Hapus Invoice", command=self.delete_selected_invoice
+        ).pack(side="left", padx=3)
+
+    def update_invoice_product_choices(self):
+        options = {}
+        for product in self.inventory.get_all_products():
+            if product.stock <= 0:
+                continue
+            label = f"{product.product_id} - {product.name}"
+            options[label] = {
+                "product_id": product.product_id,
+                "name": product.name,
+                "price": product.price,
+            }
+        self.invoice_product_options = options
+        values = list(options)
+        self.invoice_product_combo.configure(values=values)
+        if values and self.invoice_product_var.get() not in options:
+            self.invoice_product_var.set(values[0])
+        elif not values:
+            self.invoice_product_var.set("")
+
+    def show_invoice_create(self, invoice=None):
+        self.editing_invoice = invoice
+        self.invoice_items = []
+        self.invoice_customer_var.set(invoice.customer_name if invoice else "")
+        self.invoice_discount_var.set(
+            str(invoice.discount) if invoice and invoice.discount else ""
+        )
+        self.invoice_paid_var.set(invoice.paid if invoice else False)
+        self.invoice_time_label.config(
+            text=self._format_invoice_time(
+                invoice.created_at if invoice else datetime.now().astimezone().isoformat()
+            )
+        )
+        self.invoice_save_button.config(
+            text="Simpan Perubahan" if invoice else "Simpan Invoice"
+        )
+        self.invoice_items_tree.delete(*self.invoice_items_tree.get_children())
+        self.update_invoice_product_choices()
+        if invoice:
+            self.invoice_items = [dict(item) for item in invoice.items]
+            self.refresh_invoice_items()
+        self.update_invoice_totals()
+        self.show_page(self.invoice_page)
+
+    def add_invoice_item(self):
+        label = self.invoice_product_var.get()
+        item = self.invoice_product_options.get(label)
+        if item is None:
+            messagebox.showwarning(
+                "Pilih Produk", "Pilih produk yang akan dimasukkan.", parent=self.root
+            )
+            return
+        try:
+            quantity = int(self.invoice_quantity_var.get())
+            if quantity < 1:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(
+                "Jumlah Tidak Valid", "Jumlah produk harus bilangan bulat minimal 1.",
+                parent=self.root,
+            )
+            return
+        self.invoice_items.append({
+            "product_id": item["product_id"],
+            "name": item["name"],
+            "price": item["price"],
+            "quantity": quantity,
+        })
+        self.refresh_invoice_items()
+
+    def remove_invoice_item(self):
+        selected = self.invoice_items_tree.selection()
+        if not selected:
+            messagebox.showwarning(
+                "Pilih Produk", "Pilih produk invoice yang akan dihapus.",
+                parent=self.root,
+            )
+            return
+        index = int(selected[0])
+        del self.invoice_items[index]
+        self.refresh_invoice_items()
+
+    def refresh_invoice_items(self):
+        self.invoice_items_tree.delete(*self.invoice_items_tree.get_children())
+        for index, item in enumerate(self.invoice_items):
+            line_total = item["price"] * item["quantity"]
+            self.invoice_items_tree.insert(
+                "", "end", iid=str(index),
+                values=(
+                    item["product_id"], item["name"], format_rupiah(item["price"]),
+                    item["quantity"], format_rupiah(line_total),
+                ),
+            )
+        self.update_invoice_totals()
+
+    def update_invoice_totals(self, *_):
+        subtotal = sum(item["price"] * item["quantity"] for item in self.invoice_items)
+        try:
+            discount = int(self.invoice_discount_var.get() or 0)
+        except ValueError:
+            discount = 0
+        total = subtotal * (100 - discount) / 100
+        self.invoice_subtotal_label.config(text=f"Subtotal: {format_rupiah(subtotal)}")
+        self.invoice_total_label.config(text=f"Total: {format_rupiah(total)}")
+
+    def save_invoice(self):
+        try:
+            discount = int(self.invoice_discount_var.get() or 0)
+            if self.editing_invoice:
+                self.invoice_manager.update_invoice(
+                    self.editing_invoice.invoice_id,
+                    self.invoice_customer_var.get(),
+                    self.invoice_items,
+                    discount,
+                    self.invoice_paid_var.get(),
+                )
+                message = "Invoice berhasil diperbarui."
+            else:
+                self.invoice_manager.create_invoice(
+                    self.invoice_customer_var.get(),
+                    self.invoice_items,
+                    discount,
+                    self.invoice_paid_var.get(),
+                )
+                message = "Invoice berhasil disimpan."
+        except (ValueError, InvoiceStorageError) as error:
+            messagebox.showerror("Gagal Menyimpan Invoice", str(error), parent=self.root)
+            return
+        self.update_invoice_history()
+        self.show_invoice_history()
+        messagebox.showinfo("Berhasil", message, parent=self.root)
+
+    def update_invoice_history(self):
+        invoices = sorted(
+            self.invoice_manager.get_all(),
+            key=lambda invoice: invoice.created_at,
+            reverse=True,
+        )
+        self.invoice_summary_cards["Total Invoice Keseluruhan"].config(
+            text=(
+                f"{self.invoice_manager.total_count()} invoice | "
+                f"{format_rupiah(self.invoice_manager.total_amount())}"
+            )
+        )
+        self.invoice_summary_cards["Belum Dibayar"].config(
+            text=(
+                f"{self.invoice_manager.unpaid_count()} invoice | "
+                f"{format_rupiah(self.invoice_manager.unpaid_amount())}"
+            )
+        )
+        self.invoice_summary_cards["Total Income (Semua Invoice)"].config(
+            text=format_rupiah(self.invoice_manager.income_amount())
+        )
+        self.invoice_history_tree.delete(*self.invoice_history_tree.get_children())
+        for invoice in invoices:
+            self.invoice_history_tree.insert(
+                "", "end", iid=invoice.invoice_id,
+                tags=("unpaid",) if not invoice.paid else (),
+                values=(
+                    invoice.invoice_id,
+                    invoice.customer_name,
+                    self._format_invoice_time(invoice.created_at),
+                    format_rupiah(invoice.total),
+                    "Lunas" if invoice.paid else "Belum lunas",
+                ),
+            )
+        self.invoice_detail_tree.delete(*self.invoice_detail_tree.get_children())
+
+    @staticmethod
+    def _format_invoice_time(value):
+        try:
+            return datetime.fromisoformat(value).astimezone().strftime("%d-%m-%Y %H:%M")
+        except ValueError:
+            return value
+
+    def show_selected_invoice_items(self, _event=None):
+        self.invoice_detail_tree.delete(*self.invoice_detail_tree.get_children())
+        selected = self.invoice_history_tree.selection()
+        invoice = self.invoice_manager.find_by_id(selected[0]) if selected else None
+        if invoice is None:
+            return
+        for item in invoice.items:
+            self.invoice_detail_tree.insert(
+                "", "end",
+                values=(
+                    item["name"], format_rupiah(item["price"]), item["quantity"],
+                    format_rupiah(item["price"] * item["quantity"]),
+                ),
+            )
+
+    def get_selected_invoice(self):
+        selected = self.invoice_history_tree.selection()
+        if not selected:
+            messagebox.showwarning(
+                "Pilih Invoice", "Pilih invoice di daftar terlebih dahulu.",
+                parent=self.root,
+            )
+            return None
+        return self.invoice_manager.find_by_id(selected[0])
+
+    def edit_selected_invoice(self):
+        invoice = self.get_selected_invoice()
+        if invoice:
+            self.show_invoice_create(invoice)
+
+    def delete_selected_invoice(self):
+        invoice = self.get_selected_invoice()
+        if invoice is None:
+            return
+        if not messagebox.askyesno(
+            "Konfirmasi Hapus",
+            f"Yakin ingin menghapus invoice {invoice.invoice_id}?",
+            parent=self.root,
+        ):
+            return
+        try:
+            self.invoice_manager.delete_invoice(invoice.invoice_id)
+        except (ValueError, InvoiceStorageError) as error:
+            messagebox.showerror("Gagal Menghapus Invoice", str(error), parent=self.root)
+            return
+        self.update_invoice_history()
 
     # ---------- Memperbarui tampilan ----------
     def get_categories(self):
@@ -553,12 +1021,24 @@ class BuziniceApp:
     # ---------- Navigasi halaman ----------
     def show_report(self):
         self.update_report_page()
-        self.main_page.pack_forget()
-        self.report_page.pack(fill="both", expand=True)
+        self.show_page(self.report_page)
 
     def show_main_page(self):
-        self.report_page.pack_forget()
-        self.main_page.pack(fill="both", expand=True)
+        self.show_page(self.main_page)
+
+    def show_invoice_history(self):
+        self.update_invoice_history()
+        self.show_page(self.invoice_history_page)
+
+    def show_page(self, page):
+        for existing_page in (
+            self.main_page,
+            self.report_page,
+            self.invoice_page,
+            self.invoice_history_page,
+        ):
+            existing_page.pack_forget()
+        page.pack(fill="both", expand=True)
 
     def run(self):
         self.root.mainloop()
