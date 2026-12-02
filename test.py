@@ -105,8 +105,17 @@ class BuziniceTest(unittest.TestCase):
 
     def test_stok_menipis_dan_habis(self):
         self.inventory.update_product("P002", stock=0)
-        self.assertEqual([p.product_id for p in self.inventory.low_stock_products()], ["P003"])
-        self.assertEqual([p.product_id for p in self.inventory.out_of_stock_products()], ["P002"])
+        self.inventory.update_product("P003", stock=3)
+        
+        self.assertEqual(
+        [p.product_id for p in self.inventory.low_stock_products()],
+        ["P003"]
+    )
+        
+        self.assertEqual(
+        [p.product_id for p in self.inventory.out_of_stock_products()],
+        ["P002"]
+    )
 
     def test_ringkasan_kategori(self):
         ringkasan = self.inventory.category_summary()
