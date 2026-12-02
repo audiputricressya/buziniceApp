@@ -99,6 +99,27 @@ class BuziniceApp:
         self.root.title("Buzinice - Product & Inventory Management")
         self.root.geometry("860x620")
         self.root.minsize(760, 560)
+        self.root.configure(bg="#f3f6fa")
+        style = ttk.Style(self.root)
+        style.configure(
+            "Treeview",
+            rowheight=27,
+            font=("Arial", 9),
+            background="#ffffff",
+            fieldbackground="#ffffff",
+            foreground="#243447",
+        )
+        style.configure(
+            "Treeview.Heading",
+            font=("Arial", 9, "bold"),
+            background="#e7edf4",
+            foreground="#243447",
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", "#d9e8fb")],
+            foreground=[("selected", "#17324d")],
+        )
 
         self.build_title()
         self.main_page = ttk.Frame(self.root)
@@ -117,24 +138,55 @@ class BuziniceApp:
 
     # ---------- Membuat tampilan ----------
     def build_title(self):
-        title = tk.Label(
-            self.root, text="BUZINICE", font=("Arial", 18, "bold"),
-            bg="#2c3e50", fg="white", pady=8,
-        )
-        title.pack(fill="x")
+        header = tk.Frame(self.root, bg="#17324d", padx=18, pady=9)
+        header.pack(fill="x")
+        tk.Label(
+            header, text="BUZINICE", font=("Arial", 18, "bold"),
+            bg="#17324d", fg="white",
+        ).pack(side="left")
+        tk.Label(
+            header, text="PENGELOLAAN INVENTARIS",
+            font=("Arial", 9, "bold"), bg="#17324d", fg="#c5d5e5",
+        ).pack(side="left", padx=(12, 0), pady=(5, 0))
 
     def build_dashboard(self, parent):
         """Kartu ringkasan dan status inventaris."""
-        frame = ttk.Frame(parent, padding=(10, 10, 10, 0))
+        frame = ttk.Frame(parent, padding=(14, 14, 14, 0))
         frame.pack(fill="x")
 
+        tk.Label(
+            frame, text="Ringkasan Inventaris",
+            font=("Arial", 13, "bold"), fg="#17324d",
+        ).grid(row=0, column=0, columnspan=3, sticky="w")
+        tk.Label(
+            frame, text="Pantau jumlah produk dan kondisi persediaan",
+            font=("Arial", 9), fg="#627386",
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 9))
+
         self.cards = {}
+        card_colors = {
+            "Total Produk": ("#eaf2ff", "#2563eb"),
+            "Total Stok": ("#e8f6ef", "#198754"),
+            "Stok Menipis": ("#fff4df", "#d97706"),
+        }
         for i, name in enumerate(("Total Produk", "Total Stok", "Stok Menipis")):
-            card = tk.Frame(frame, bg="#ecf0f1", padx=10, pady=6, relief="groove", bd=1)
-            card.grid(row=0, column=i, padx=4, sticky="nsew")
+            background, accent = card_colors[name]
+            card = tk.Frame(
+                frame, bg=background, padx=12, pady=9, relief="solid", bd=1
+            )
+            card.grid(row=2, column=i, padx=4, sticky="nsew")
             frame.columnconfigure(i, weight=1, uniform="dashboard")
-            tk.Label(card, text=name, bg="#ecf0f1", font=("Arial", 9)).pack()
-            value = tk.Label(card, text="-", bg="#ecf0f1", font=("Arial", 13, "bold"))
+            tk.Frame(card, bg=accent, width=4).pack(side="left", fill="y", padx=(0, 9))
+            content = tk.Frame(card, bg=background)
+            content.pack(side="left", fill="both", expand=True)
+            tk.Label(
+                content, text=name.upper(), bg=background, fg="#526477",
+                font=("Arial", 8, "bold"),
+            ).pack(anchor="w")
+            value = tk.Label(
+                content, text="-", bg=background, fg=accent,
+                font=("Arial", 16, "bold"),
+            )
             value.pack()
             self.cards[name] = value
 
@@ -142,7 +194,7 @@ class BuziniceApp:
             frame, padx=12, pady=8, relief="solid", bd=1
         )
         self.condition_card.grid(
-            row=1, column=0, columnspan=3, sticky="ew", padx=4, pady=(8, 0)
+            row=3, column=0, columnspan=3, sticky="ew", padx=4, pady=(9, 0)
         )
         self.condition_title = tk.Label(
             self.condition_card, font=("Arial", 10, "bold")
@@ -153,9 +205,23 @@ class BuziniceApp:
         )
         self.condition_detail.pack(anchor="w", pady=(2, 0))
 
+        legend = tk.Frame(frame)
+        legend.grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(7, 0))
+        for label, color in (
+            ("Stok aman", "#198754"),
+            ("Stok menipis", "#d97706"),
+            ("Stok habis", "#dc3545"),
+        ):
+            tk.Label(
+                legend, text="■", fg=color, font=("Arial", 9),
+            ).pack(side="left", padx=(0, 3))
+            tk.Label(
+                legend, text=label, fg="#627386", font=("Arial", 8),
+            ).pack(side="left", padx=(0, 12))
+
     def build_toolbar(self, parent):
         """Kolom pencarian dan pilihan sorting."""
-        frame = ttk.Frame(parent, padding=(10, 10, 10, 0))
+        frame = ttk.Frame(parent, padding=(14, 10, 14, 0))
         frame.pack(fill="x")
 
         ttk.Label(frame, text="Cari:").pack(side="left")
@@ -166,18 +232,20 @@ class BuziniceApp:
         ttk.Button(frame, text="Cari", command=self.refresh).pack(side="left")
         ttk.Button(frame, text="Reset", command=self.reset_search).pack(side="left", padx=5)
 
-        ttk.Label(frame, text="Urutkan:").pack(side="left", padx=(20, 0))
+        ttk.Label(frame, text="Urutkan berdasarkan:").pack(side="left", padx=(20, 0))
         self.sort_var = tk.StringVar(value="Nama")
         ttk.Combobox(
-            frame, textvariable=self.sort_var, width=7, state="readonly",
+            frame, textvariable=self.sort_var, width=9, state="readonly",
             values=("Nama", "Harga", "Stok"),
         ).pack(side="left", padx=5)
-        self.order_var = tk.StringVar(value="Naik")
+        self.order_var = tk.StringVar(value="Kecil ke besar")
         ttk.Combobox(
-            frame, textvariable=self.order_var, width=6, state="readonly",
-            values=("Naik", "Turun"),
+            frame, textvariable=self.order_var, width=16, state="readonly",
+            values=("Kecil ke besar", "Besar ke kecil"),
         ).pack(side="left")
-        ttk.Button(frame, text="Urutkan", command=self.sort_from_toolbar).pack(side="left", padx=5)
+        ttk.Button(frame, text="Terapkan", command=self.sort_from_toolbar).pack(
+            side="left", padx=5
+        )
 
     def build_table(self, parent):
         """Tabel produk (Treeview)."""
@@ -202,8 +270,8 @@ class BuziniceApp:
         scroll.pack(side="right", fill="y")
 
         # warna baris sesuai kondisi stok
-        self.tree.tag_configure("low", background="#fdebd0")
-        self.tree.tag_configure("empty", background="#f5b7b1")
+        self.tree.tag_configure("low", background="#fff4df")
+        self.tree.tag_configure("empty", background="#fdebed")
         self.tree.bind("<Double-1>", lambda event: self.edit_product())
 
     def build_buttons(self, parent):
@@ -217,74 +285,110 @@ class BuziniceApp:
 
     def build_report_page(self):
         """Membuat halaman laporan visual di jendela utama."""
-        header = ttk.Frame(self.report_page, padding=(12, 12, 12, 6))
+        header = ttk.Frame(self.report_page, padding=(16, 14, 16, 7))
         header.pack(fill="x")
+        title_block = ttk.Frame(header)
+        title_block.pack(side="left")
         ttk.Label(
-            header, text="Laporan Inventaris", font=("Arial", 16, "bold")
-        ).pack(side="left")
+            title_block, text="Laporan Inventaris",
+            font=("Arial", 16, "bold"), foreground="#17324d",
+        ).pack(anchor="w")
+        ttk.Label(
+            title_block, text="Ringkasan produk, nilai persediaan, dan status stok",
+            font=("Arial", 9), foreground="#627386",
+        ).pack(anchor="w", pady=(2, 0))
         ttk.Button(
             header, text="Kembali ke Menu Utama", command=self.show_main_page
         ).pack(side="right")
 
-        metrics = ttk.Frame(self.report_page, padding=(8, 4, 8, 8))
+        metrics = ttk.Frame(self.report_page, padding=(12, 4, 12, 9))
         metrics.pack(fill="x")
         self.report_cards = {}
+        report_card_colors = {
+            "Total Produk": ("#eaf2ff", "#2563eb"),
+            "Total Stok": ("#e8f6ef", "#198754"),
+            "Nilai Persediaan": ("#edf2f7", "#17324d"),
+            "Stok Menipis": ("#fff4df", "#d97706"),
+            "Stok Habis": ("#fdebed", "#dc3545"),
+        }
         for column, name in enumerate(
-            ("Total Produk", "Total Stok", "Stok Menipis", "Stok Habis")
+            (
+                "Total Produk", "Total Stok", "Nilai Persediaan",
+                "Stok Menipis", "Stok Habis",
+            )
         ):
+            background, accent = report_card_colors[name]
             card = tk.Frame(
-                metrics, bg="#ecf0f1", padx=10, pady=8, relief="groove", bd=1
+                metrics, bg=background, padx=8, pady=8, relief="solid", bd=1
             )
             card.grid(row=0, column=column, padx=4, sticky="nsew")
             metrics.columnconfigure(column, weight=1, uniform="report")
-            tk.Label(card, text=name, bg="#ecf0f1", font=("Arial", 9)).pack()
-            value = tk.Label(card, text="-", bg="#ecf0f1", font=("Arial", 13, "bold"))
+            tk.Label(
+                card, text=name.upper(), bg=background, fg="#526477",
+                font=("Arial", 7, "bold"),
+            ).pack(anchor="w")
+            value = tk.Label(
+                card, text="-", bg=background, fg=accent,
+                font=("Arial", 12, "bold"),
+            )
             value.pack()
             self.report_cards[name] = value
 
         category_frame = ttk.LabelFrame(
-            self.report_page, text="Ringkasan Kategori", padding=8
+            self.report_page, text="  Ringkasan Kategori  ", padding=8
         )
         category_frame.pack(fill="x", padx=12, pady=4)
         self.category_tree = ttk.Treeview(
             category_frame,
-            columns=("category", "products", "stock"),
+            columns=("category", "products", "stock", "value"),
             show="headings",
-            height=5,
+            height=4,
         )
-        for column, title, width in (
-            ("category", "Kategori", 300),
-            ("products", "Jumlah Produk", 130),
-            ("stock", "Total Stok", 130),
+        for column, title, width, anchor in (
+            ("category", "Kategori", 230, "w"),
+            ("products", "Jumlah Produk", 130, "center"),
+            ("stock", "Total Stok", 110, "center"),
+            ("value", "Nilai Persediaan", 190, "e"),
         ):
             self.category_tree.heading(column, text=title)
-            self.category_tree.column(column, width=width, anchor="w")
-        self.category_tree.pack(fill="x", expand=True)
+            self.category_tree.column(column, width=width, anchor=anchor)
+        self.category_tree.tag_configure("alternate", background="#f5f8fc")
+        self.category_tree.pack(side="left", fill="x", expand=True)
+        category_scroll = ttk.Scrollbar(
+            category_frame, orient="vertical", command=self.category_tree.yview
+        )
+        self.category_tree.configure(yscrollcommand=category_scroll.set)
+        category_scroll.pack(side="right", fill="y")
 
         stock_frame = ttk.LabelFrame(
-            self.report_page, text="Stok Perlu Perhatian", padding=8
+            self.report_page, text="  Stok Perlu Perhatian  ", padding=8
         )
         stock_frame.pack(fill="both", expand=True, padx=12, pady=(4, 12))
+        self.report_stock_frame = stock_frame
         self.report_stock_tree = ttk.Treeview(
             stock_frame,
             columns=("id", "name", "category", "status", "stock"),
             show="headings",
-            height=7,
+            height=6,
         )
-        for column, title, width in (
-            ("id", "ID", 75),
-            ("name", "Nama Barang", 220),
-            ("category", "Kategori", 190),
-            ("status", "Status", 140),
-            ("stock", "Stok", 70),
+        for column, title, width, anchor in (
+            ("id", "ID Produk", 85, "w"),
+            ("name", "Nama Produk", 220, "w"),
+            ("category", "Kategori", 190, "w"),
+            ("status", "Keterangan", 145, "center"),
+            ("stock", "Sisa Stok", 80, "center"),
         ):
             self.report_stock_tree.heading(column, text=title)
-            self.report_stock_tree.column(
-                column, width=width, anchor="e" if column == "stock" else "w"
-            )
-        self.report_stock_tree.tag_configure("empty", background="#f5b7b1")
-        self.report_stock_tree.tag_configure("low", background="#fdebd0")
-        self.report_stock_tree.pack(fill="both", expand=True)
+            self.report_stock_tree.column(column, width=width, anchor=anchor)
+        self.report_stock_tree.tag_configure("empty", background="#fdebed")
+        self.report_stock_tree.tag_configure("low", background="#fff4df")
+        self.report_stock_tree.tag_configure("alternate", background="#f5f8fc")
+        self.report_stock_tree.pack(side="left", fill="both", expand=True)
+        stock_scroll = ttk.Scrollbar(
+            stock_frame, orient="vertical", command=self.report_stock_tree.yview
+        )
+        self.report_stock_tree.configure(yscrollcommand=stock_scroll.set)
+        stock_scroll.pack(side="right", fill="y")
 
     # ---------- Memperbarui tampilan ----------
     def get_categories(self):
@@ -343,18 +447,28 @@ class BuziniceApp:
         inv = self.inventory
         self.report_cards["Total Produk"].config(text=inv.total_products())
         self.report_cards["Total Stok"].config(text=inv.total_stock())
+        self.report_cards["Nilai Persediaan"].config(
+            text=format_rupiah(inv.total_value())
+        )
         self.report_cards["Stok Menipis"].config(text=len(inv.low_stock_products()))
         self.report_cards["Stok Habis"].config(text=len(inv.out_of_stock_products()))
 
         self.category_tree.delete(*self.category_tree.get_children())
-        for category, data in sorted(inv.category_summary().items()):
+        category_summary = sorted(inv.category_summary().items())
+        for index, (category, data) in enumerate(category_summary):
             self.category_tree.insert(
                 "", "end",
-                values=(category, data["jumlah"], data["stok"]),
+                tags=("alternate",) if index % 2 else (),
+                values=(
+                    category,
+                    data["jumlah"],
+                    data["stok"],
+                    format_rupiah(data["nilai"]),
+                ),
             )
         if not self.category_tree.get_children():
             self.category_tree.insert(
-                "", "end", values=("-", "Belum ada kategori", "-")
+                "", "end", values=("-", "Belum ada kategori", "-", "-")
             )
 
         self.report_stock_tree.delete(*self.report_stock_tree.get_children())
@@ -362,6 +476,9 @@ class BuziniceApp:
             (product for product in inv.get_all_products()
              if product.stock <= inv.LOW_STOCK_LIMIT),
             key=lambda product: (product.stock != 0, product.stock, product.name.lower()),
+        )
+        self.report_stock_frame.configure(
+            text=f"  Stok Perlu Perhatian ({len(attention_products)})  "
         )
         for product in attention_products:
             is_empty = product.stock == 0
@@ -390,7 +507,7 @@ class BuziniceApp:
     def sort_from_toolbar(self):
         keys = {"Nama": "name", "Harga": "price", "Stok": "stock"}
         self.sort_key = keys[self.sort_var.get()]
-        self.sort_desc = self.order_var.get() == "Turun"
+        self.sort_desc = self.order_var.get() == "Besar ke kecil"
         self.refresh()
 
     def sort_from_header(self, key):
@@ -400,6 +517,11 @@ class BuziniceApp:
         else:
             self.sort_key = key
             self.sort_desc = False
+        labels = {"name": "Nama", "price": "Harga", "stock": "Stok"}
+        self.sort_var.set(labels[key])
+        self.order_var.set(
+            "Besar ke kecil" if self.sort_desc else "Kecil ke besar"
+        )
         self.refresh()
 
     # ---------- CRUD ----------
