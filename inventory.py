@@ -15,7 +15,7 @@ class Inventory:
     }
 
     # Produk dengan stok 1 sampai batas ini dianggap "menipis".
-    LOW_STOCK_LIMIT = 5
+    LOW_STOCK_LIMIT = 3
 
     def __init__(self, storage=None):
         self.storage = storage or Storage()
