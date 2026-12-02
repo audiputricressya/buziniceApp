@@ -2,7 +2,7 @@
 
 from datetime import datetime
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from invoice import InvoiceManager, InvoiceStorageError
 from product import Product, format_rupiah
@@ -206,6 +206,11 @@ class BuziniceApp:
             "Total Stok": ("#e8f6ef", "#198754"),
             "Stok Menipis": ("#fff4df", "#d97706"),
         }
+        descriptions = {
+            "Total Produk": "Jumlah jenis produk terdaftar",
+            "Total Stok": "Akumulasi unit seluruh produk",
+            "Stok Menipis": "Produk dengan stok 1-3 unit",
+        }
         for i, name in enumerate(("Total Produk", "Total Stok", "Stok Menipis")):
             background, accent = card_colors[name]
             card = tk.Frame(
@@ -224,8 +229,12 @@ class BuziniceApp:
                 content, text="-", bg=background, fg=accent,
                 font=("Arial", 16, "bold"),
             )
-            value.pack()
+            value.pack(anchor="w")
             self.cards[name] = value
+            tk.Label(
+                content, text=descriptions[name], bg=background, fg="#627386",
+                font=("Arial", 8), wraplength=205, justify="left",
+            ).pack(anchor="w", pady=(1, 0))
 
         self.condition_card = tk.Frame(
             frame, padx=12, pady=8, relief="solid", bd=1
@@ -275,10 +284,10 @@ class BuziniceApp:
             frame, textvariable=self.sort_var, width=9, state="readonly",
             values=("Nama", "Harga", "Stok"),
         ).pack(side="left", padx=5)
-        self.order_var = tk.StringVar(value="Kecil ke besar")
+        self.order_var = tk.StringVar(value="Ascending")
         ttk.Combobox(
             frame, textvariable=self.order_var, width=16, state="readonly",
-            values=("Kecil ke besar", "Besar ke kecil"),
+            values=("Ascending", "Descending"),
         ).pack(side="left")
         ttk.Button(frame, text="Terapkan", command=self.sort_from_toolbar).pack(
             side="left", padx=5
@@ -319,17 +328,17 @@ class BuziniceApp:
         frame = ttk.Frame(parent, padding=(10, 0, 10, 10))
         frame.pack(side="bottom", fill="x")
         buttons = (
-            ("Tambah Produk", self.add_product, 0, 0),
-            ("Laporan", self.show_report, 0, 1),
-            ("Buat Invoice", self.show_invoice_create, 0, 2),
-            ("Riwayat Invoice", self.show_invoice_history, 1, 0),
-            ("Keluar", self.root.destroy, 1, 2),
+            ("Tambah Produk", self.add_product),
+            ("Laporan", self.show_report),
+            ("Buat Invoice", self.show_invoice_create),
+            ("Riwayat Invoice", self.show_invoice_history),
+            ("Keluar", self.root.destroy),
         )
-        for column in range(3):
+        for column in range(len(buttons)):
             frame.columnconfigure(column, weight=1, uniform="main-actions")
-        for label, command, row, column in buttons:
+        for column, (label, command) in enumerate(buttons):
             ttk.Button(frame, text=label, command=command).grid(
-                row=row, column=column, sticky="ew", padx=3, pady=2
+                row=0, column=column, sticky="ew", padx=3, pady=2
             )
 
     def build_report_page(self):
@@ -607,6 +616,24 @@ class BuziniceApp:
             value.pack(anchor="w", pady=(3, 0))
             self.invoice_summary_cards[title] = value
 
+        sort_frame = ttk.Frame(self.invoice_history_page, padding=(14, 0, 14, 8))
+        sort_frame.pack(fill="x")
+        ttk.Label(sort_frame, text="Urutkan berdasarkan:").pack(side="left")
+        self.invoice_sort_var = tk.StringVar(value="Tanggal")
+        ttk.Combobox(
+            sort_frame, textvariable=self.invoice_sort_var, width=19,
+            state="readonly",
+            values=("Tanggal", "Nama Pelanggan", "Total Pembayaran"),
+        ).pack(side="left", padx=5)
+        self.invoice_order_var = tk.StringVar(value="Descending")
+        ttk.Combobox(
+            sort_frame, textvariable=self.invoice_order_var, width=12,
+            state="readonly", values=("Ascending", "Descending"),
+        ).pack(side="left")
+        ttk.Button(
+            sort_frame, text="Terapkan", command=self.update_invoice_history
+        ).pack(side="left", padx=5)
+
         list_frame = ttk.LabelFrame(
             self.invoice_history_page, text="  Daftar Invoice  ", padding=8
         )
@@ -656,6 +683,9 @@ class BuziniceApp:
         controls.pack(fill="x")
         ttk.Button(
             controls, text="Ubah Invoice", command=self.edit_selected_invoice
+        ).pack(side="left", padx=3)
+        ttk.Button(
+            controls, text="Simpan TXT", command=self.save_selected_invoice_txt
         ).pack(side="left", padx=3)
         ttk.Button(
             controls, text="Hapus Invoice", command=self.delete_selected_invoice
@@ -793,10 +823,17 @@ class BuziniceApp:
         messagebox.showinfo("Berhasil", message, parent=self.root)
 
     def update_invoice_history(self):
+        sort_keys = {
+            "Tanggal": lambda invoice: self._invoice_date_sort_key(
+                invoice.created_at
+            ),
+            "Nama Pelanggan": lambda invoice: invoice.customer_name.casefold(),
+            "Total Pembayaran": lambda invoice: invoice.total,
+        }
         invoices = sorted(
             self.invoice_manager.get_all(),
-            key=lambda invoice: invoice.created_at,
-            reverse=True,
+            key=sort_keys[self.invoice_sort_var.get()],
+            reverse=self.invoice_order_var.get() == "Descending",
         )
         self.invoice_summary_cards["Total Invoice Keseluruhan"].config(
             text=(
@@ -827,6 +864,13 @@ class BuziniceApp:
                 ),
             )
         self.invoice_detail_tree.delete(*self.invoice_detail_tree.get_children())
+
+    @staticmethod
+    def _invoice_date_sort_key(value):
+        try:
+            return (0, datetime.fromisoformat(value).timestamp())
+        except ValueError:
+            return (1, value.casefold())
 
     @staticmethod
     def _format_invoice_time(value):
@@ -864,6 +908,69 @@ class BuziniceApp:
         invoice = self.get_selected_invoice()
         if invoice:
             self.show_invoice_create(invoice)
+
+    @staticmethod
+    def _build_invoice_text(invoice):
+        separator = "=" * 58
+        subtotal = invoice.subtotal
+        discount_amount = subtotal * invoice.discount / 100
+        lines = [
+            separator,
+            "                         BUZINICE",
+            "                    INVOICE PENJUALAN",
+            separator,
+            f"No. Invoice       : {invoice.invoice_id}",
+            f"Tanggal           : {BuziniceApp._format_invoice_time(invoice.created_at)}",
+            f"Pelanggan         : {invoice.customer_name}",
+            "",
+            "-" * 58,
+            "RINCIAN PRODUK",
+            "-" * 58,
+        ]
+        for item in invoice.items:
+            line_total = item["price"] * item["quantity"]
+            lines.extend((
+                f"{item['product_id']} - {item['name']}",
+                f"  {item['quantity']} x {format_rupiah(item['price'])}"
+                f" = {format_rupiah(line_total)}",
+            ))
+        lines.extend((
+            "-" * 58,
+            f"{'Subtotal':<24}: {format_rupiah(subtotal)}",
+            f"{f'Diskon ({invoice.discount}%)':<24}: "
+            f"-{format_rupiah(discount_amount)}",
+            f"{'TOTAL PEMBAYARAN':<24}: {format_rupiah(invoice.total)}",
+            "",
+            f"Status Pembayaran : {'LUNAS' if invoice.paid else 'BELUM LUNAS'}",
+            separator,
+            "Terima kasih telah berbelanja.",
+        ))
+        return "\n".join(lines) + "\n"
+
+    def save_selected_invoice_txt(self):
+        invoice = self.get_selected_invoice()
+        if invoice is None:
+            return
+        filepath = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Simpan Invoice sebagai TXT",
+            initialfile=f"Invoice-{invoice.invoice_id}.txt",
+            defaultextension=".txt",
+            filetypes=(("File teks", "*.txt"),),
+        )
+        if not filepath:
+            return
+        try:
+            with open(filepath, "w", encoding="utf-8") as file:
+                file.write(self._build_invoice_text(invoice))
+        except OSError as error:
+            messagebox.showerror(
+                "Gagal Menyimpan Invoice", str(error), parent=self.root
+            )
+            return
+        messagebox.showinfo(
+            "Berhasil", f"Invoice disimpan ke:\n{filepath}", parent=self.root
+        )
 
     def delete_selected_invoice(self):
         invoice = self.get_selected_invoice()
@@ -999,7 +1106,7 @@ class BuziniceApp:
     def sort_from_toolbar(self):
         keys = {"Nama": "name", "Harga": "price", "Stok": "stock"}
         self.sort_key = keys[self.sort_var.get()]
-        self.sort_desc = self.order_var.get() == "Besar ke kecil"
+        self.sort_desc = self.order_var.get() == "Descending"
         self.refresh()
 
     def sort_from_header(self, key):
@@ -1012,7 +1119,7 @@ class BuziniceApp:
         labels = {"name": "Nama", "price": "Harga", "stock": "Stok"}
         self.sort_var.set(labels[key])
         self.order_var.set(
-            "Besar ke kecil" if self.sort_desc else "Kecil ke besar"
+            "Descending" if self.sort_desc else "Ascending"
         )
         self.refresh()
 
