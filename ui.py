@@ -60,6 +60,10 @@ class ProductForm(tk.Toplevel):
         buttons = ttk.Frame(body)
         buttons.grid(row=5, column=0, columnspan=2, pady=(12, 0))
         ttk.Button(buttons, text="Simpan", command=self.save).pack(side="left", padx=5)
+        if product:
+            ttk.Button(
+                buttons, text="Hapus Produk", command=self.delete
+            ).pack(side="left", padx=5)
         ttk.Button(buttons, text="Batal", command=self.destroy).pack(side="left", padx=5)
 
     def save(self):
@@ -88,6 +92,24 @@ class ProductForm(tk.Toplevel):
         self.destroy()
         self.app.refresh()
         messagebox.showinfo("Berhasil", pesan)
+
+    def delete(self):
+        if not self.product:
+            return
+        if not messagebox.askyesno(
+            "Konfirmasi Hapus",
+            f"Yakin hapus '{self.product.name}'?",
+            parent=self,
+        ):
+            return
+        try:
+            self.app.inventory.remove_product(self.product.product_id)
+        except (ValueError, StorageError) as error:
+            messagebox.showerror("Gagal Menghapus Produk", str(error), parent=self)
+            return
+        self.destroy()
+        self.app.refresh()
+        messagebox.showinfo("Berhasil", "Produk berhasil dihapus.")
 
 
 class BuziniceApp:
@@ -266,6 +288,10 @@ class BuziniceApp:
         """Tabel produk (Treeview)."""
         frame = ttk.Frame(parent, padding=10)
         frame.pack(fill="both", expand=True)
+        ttk.Label(
+            frame, text="Klik dua kali produk untuk mengubah atau menghapusnya.",
+            foreground="#627386",
+        ).pack(anchor="w", pady=(0, 4))
 
         names = [col[0] for col in COLUMNS]
         self.tree = ttk.Treeview(frame, columns=names, show="headings", selectmode="browse")
@@ -294,14 +320,12 @@ class BuziniceApp:
         frame.pack(side="bottom", fill="x")
         buttons = (
             ("Tambah Produk", self.add_product, 0, 0),
-            ("Ubah", self.edit_product, 0, 1),
-            ("Hapus", self.delete_product, 0, 2),
-            ("Laporan", self.show_report, 0, 3),
-            ("Buat Invoice", self.show_invoice_create, 1, 0),
-            ("Riwayat Invoice", self.show_invoice_history, 1, 1),
-            ("Keluar", self.root.destroy, 1, 3),
+            ("Laporan", self.show_report, 0, 1),
+            ("Buat Invoice", self.show_invoice_create, 0, 2),
+            ("Riwayat Invoice", self.show_invoice_history, 1, 0),
+            ("Keluar", self.root.destroy, 1, 2),
         )
-        for column in range(4):
+        for column in range(3):
             frame.columnconfigure(column, weight=1, uniform="main-actions")
         for label, command, row, column in buttons:
             ttk.Button(frame, text=label, command=command).grid(
@@ -1008,15 +1032,6 @@ class BuziniceApp:
         product = self.get_selected()
         if product:
             ProductForm(self, product)
-
-    def delete_product(self):
-        product = self.get_selected()
-        if product is None:
-            return
-        if messagebox.askyesno("Konfirmasi", f"Yakin hapus '{product.name}'?"):
-            self.inventory.remove_product(product.product_id)
-            self.refresh()
-            messagebox.showinfo("Berhasil", "Produk berhasil dihapus.")
 
     # ---------- Navigasi halaman ----------
     def show_report(self):
